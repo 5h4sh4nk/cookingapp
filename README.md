@@ -28,7 +28,8 @@ cp .env.example .env.local
 # Edit .env.local and add your OPENAI_API_KEY
 ```
 
-> Your API key must have access to the **OpenAI Realtime API** (gpt-4o-mini-realtime-preview).
+> Your API key must have access to the **OpenAI Realtime API** (`gpt-realtime-2` by default).
+> To use another realtime model, set `OPENAI_REALTIME_MODEL` on the server.
 
 ### 3. Run
 
@@ -74,7 +75,7 @@ Browser (React + WebRTC)
   │                      (mints 10-min ephemeral key)
   │
   └── WebRTC Data Channel  →  OpenAI Realtime API
-        (gpt-4o-mini-realtime-preview)
+        (gpt-realtime-2 by default)
         
         Tool calls fired client-side:
         ├── generate_meal_plan    → cooking:meal-plan event

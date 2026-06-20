@@ -29,7 +29,7 @@ export function useOpenAIRealtime({
   name = 'Agent',
   instructions = 'You are a helpful voice agent.',
   voice = 'alloy',
-  model = 'gpt-4o-mini-realtime-preview',
+  model = 'gpt-realtime-2',
   tools = [],
   autoConnect = true,
   sessionEndpoint = '/api/session',
@@ -69,6 +69,33 @@ export function useOpenAIRealtime({
   const agentDrainTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const INACTIVITY_TIMEOUT_MS = 45 * 60 * 1000;
+
+  const readSessionResponse = useCallback(async (response: Response) => {
+    const raw = await response.text();
+    let payload: { ephemeral_key?: unknown; model?: unknown; error?: unknown } = {};
+
+    if (raw) {
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        throw new Error(`Bad /session response ${response.status}: ${raw.slice(0, 140)}`);
+      }
+    }
+
+    if (!response.ok) {
+      const error = typeof payload.error === 'string' ? payload.error : response.statusText;
+      throw new Error(`Bad /session response ${response.status}: ${error}`);
+    }
+
+    if (typeof payload.ephemeral_key !== 'string' || !payload.ephemeral_key.startsWith('ek_')) {
+      throw new Error('Bad /session response: missing valid ephemeral key');
+    }
+
+    return {
+      ephemeralKey: payload.ephemeral_key,
+      sessionModel: typeof payload.model === 'string' ? payload.model : model,
+    };
+  }, [model]);
 
   const agent = useMemo(
     () =>
@@ -282,9 +309,7 @@ export function useOpenAIRealtime({
           ? await getSessionRequestInit()
           : undefined;
         const r = await fetch(sessionEndpoint, sessionInit);
-        if (!r.ok) throw new Error(`Bad /session response ${r.status}`);
-        const { ephemeral_key } = await r.json();
-        if (!ephemeral_key) throw new Error('Missing ephemeral_key');
+        const { ephemeralKey, sessionModel } = await readSessionResponse(r);
 
         const activeAgent = options.instructions
           ? new RealtimeAgent({ name, instructions: options.instructions, tools, voice })
@@ -292,7 +317,7 @@ export function useOpenAIRealtime({
 
         const session = new RealtimeSession(activeAgent, {
           transport,
-          model,
+          model: sessionModel,
           config: {
             outputModalities: ['audio'],
             audio: { output: { voice } },
@@ -306,7 +331,7 @@ export function useOpenAIRealtime({
 
         setStatus('connecting');
         log('Connecting via WebRTC…');
-        await session.connect({ apiKey: ephemeral_key });
+        await session.connect({ apiKey: ephemeralKey });
 
         if (typeof window !== 'undefined') {
           (window as any).__oaiSession = session;
@@ -367,7 +392,9 @@ export function useOpenAIRealtime({
               break;
 
             case 'response.audio.transcript.delta':
+            case 'response.output_audio_transcript.delta':
             case 'response.text.delta':
+            case 'response.output_text.delta':
               if (evt.delta) {
                 voiceState.responseStarted = true;
                 window.dispatchEvent(
@@ -414,6 +441,7 @@ export function useOpenAIRealtime({
               break;
 
             case 'response.audio.delta':
+            case 'response.output_audio.delta':
               if (agentDrainTimerRef.current) {
                 clearTimeout(agentDrainTimerRef.current);
                 agentDrainTimerRef.current = null;
@@ -489,6 +517,7 @@ export function useOpenAIRealtime({
       log,
       model,
       name,
+      readSessionResponse,
       sessionEndpoint,
       voice,
     ]
@@ -576,6 +605,29 @@ export function useOpenAIRealtime({
     setSpeakerEnabled(!speakerEnabledRef.current);
   }, [setSpeakerEnabled]);
 
+  const sendText = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+
+      if (!sessionRef.current) {
+        await connect({
+          voiceEnabled: false,
+          speakerEnabled: speakerEnabledRef.current,
+          startupMessage: null,
+        });
+      }
+
+      const session = sessionRef.current;
+      if (!session) throw new Error('Realtime session is not connected');
+
+      lastActivityRef.current = Date.now();
+      emitUser(trimmed);
+      session.sendMessage(trimmed);
+    },
+    [connect]
+  );
+
   useEffect(() => {
     if (autoConnect) connect().catch(() => {});
     return () => disconnect();
@@ -597,6 +649,7 @@ export function useOpenAIRealtime({
     setVoiceEnabled,
     toggleSpeaker,
     setSpeakerEnabled,
+    sendText,
     micStream,
     agentStream,
     session: sessionRef,

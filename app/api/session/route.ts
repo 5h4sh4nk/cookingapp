@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+const REALTIME_MODEL = process.env.OPENAI_REALTIME_MODEL ?? 'gpt-realtime-2';
+
 export async function GET() {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
@@ -22,7 +24,7 @@ export async function GET() {
           expires_after: { anchor: 'created_at', seconds: 600 },
           session: {
             type: 'realtime',
-            model: 'gpt-4o-mini-realtime-preview',
+            model: REALTIME_MODEL,
           },
         }),
       }
@@ -39,21 +41,22 @@ export async function GET() {
 
     const payload = (await response.json()) as {
       value?: string;
+      client_secret?: { value?: string };
       session?: { client_secret?: { value?: string } };
     };
 
     const ephemeral_key =
-      payload.value ?? payload.session?.client_secret?.value;
+      payload.value ?? payload.client_secret?.value ?? payload.session?.client_secret?.value;
 
-    if (!ephemeral_key) {
+    if (!ephemeral_key || !ephemeral_key.startsWith('ek_')) {
       console.error('OpenAI response missing ephemeral key:', payload);
       return NextResponse.json(
-        { error: 'Missing ephemeral key in response' },
+        { error: 'Missing valid ephemeral key in response' },
         { status: 502 }
       );
     }
 
-    return NextResponse.json({ ephemeral_key });
+    return NextResponse.json({ ephemeral_key, model: REALTIME_MODEL });
   } catch (err) {
     console.error('Session creation error:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

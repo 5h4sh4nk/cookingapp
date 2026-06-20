@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChefHat,
   Loader2,
   Mic,
   MicOff,
   RotateCcw,
+  Send,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ export default function Home() {
   const [budget, setBudget] = useState<Budget | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingText, setStreamingText] = useState('');
+  const [textInput, setTextInput] = useState('');
   const msgIdRef = useRef(0);
   const transcriptRef = useRef<HTMLDivElement>(null);
 
@@ -57,6 +59,7 @@ export default function Home() {
     disconnect,
     toggleMic,
     toggleSpeaker,
+    sendText,
     micOn,
     speakerOn,
     micStream,
@@ -65,7 +68,7 @@ export default function Home() {
     name: 'Chef Aria',
     instructions: COOKING_INSTRUCTIONS,
     voice: 'alloy',
-    model: 'gpt-4o-mini-realtime-preview',
+    model: 'gpt-realtime-2',
     tools,
     autoConnect: false,
     defaultVoiceEnabled: false,
@@ -158,11 +161,24 @@ export default function Home() {
     setBudget(null);
     setMessages([]);
     setStreamingText('');
+    setTextInput('');
   }, [disconnect]);
 
   const waveState = isUserSpeaking ? 'user' : isAgentSpeaking ? 'agent' : 'idle';
   const isLoading = ['requesting-mic', 'fetching-key', 'connecting'].includes(status);
   const hasResults = mealPlan || groceryList || substitutions.length > 0 || budget;
+  const canSendText = textInput.trim().length > 0 && !isLoading;
+
+  const handleTextSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const text = textInput.trim();
+      if (!text || isLoading) return;
+      setTextInput('');
+      sendText(text).catch(console.error);
+    },
+    [isLoading, sendText, textInput]
+  );
 
   return (
     <div className="min-h-screen bg-[#080809] text-white flex flex-col">
@@ -206,7 +222,7 @@ export default function Home() {
             {!isConnected ? (
               <>
                 <p className="text-zinc-400 text-sm">
-                  {status === 'idle' && 'Plan your meals for the day with your voice'}
+                  {status === 'idle' && 'Plan your meals for the day with voice or text'}
                   {status === 'requesting-mic' && 'Requesting microphone access...'}
                   {status === 'fetching-key' && 'Connecting to Chef Aria...'}
                   {status === 'connecting' && 'Starting session...'}
@@ -267,6 +283,31 @@ export default function Home() {
             </div>
           )}
         </section>
+
+        <form
+          onSubmit={handleTextSubmit}
+          className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] p-1.5 focus-within:border-amber-400/40 focus-within:bg-white/[0.06] transition-colors"
+        >
+          <input
+            value={textInput}
+            onChange={(event) => setTextInput(event.target.value)}
+            disabled={isLoading}
+            placeholder={
+              isConnected
+                ? 'Message Chef Aria'
+                : 'Type to start without the microphone'
+            }
+            className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 outline-none disabled:cursor-not-allowed"
+          />
+          <button
+            type="submit"
+            disabled={!canSendText}
+            title="Send message"
+            className="w-9 h-9 rounded-full bg-amber-500 text-black flex items-center justify-center transition-all hover:bg-amber-400 active:scale-95 disabled:bg-zinc-800 disabled:text-zinc-600 disabled:cursor-not-allowed"
+          >
+            {isLoading ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+          </button>
+        </form>
 
         {/* Transcript */}
         {(messages.length > 0 || streamingText) && (
